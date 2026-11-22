@@ -564,7 +564,7 @@ class GameBypassService : AccessibilityService() {
                 when {
                     on && auto -> "No text found. Direct touch on. The bottom strip still works with TalkBack."
                     on -> "Direct touch on. The bottom strip still works with TalkBack."
-                    else -> "Direct touch off. Reading mode."
+                    else -> "Direct touch off. Game Bypass Mode."
                 }
             )
             if (!on) { currentTexts = emptySet(); scan() }
@@ -698,7 +698,7 @@ class GameBypassService : AccessibilityService() {
         }
 
         if (directTouch) {
-            // A menu with words showed up again: go back to reading mode, but only
+            // A menu with words showed up again: go back to normal Game Bypass Mode, but only
             // if direct touch was switched on automatically.
             if (directTouchAuto && items.size >= 3) {
                 setDirectTouch(false, auto = false, speak = true)
