@@ -49,13 +49,11 @@ class MainActivity : Activity() {
                 How it works:
                 Keep TalkBack on. Game Bypass stays out of apps TalkBack can already read, but always works in games. When you open a game, Game Bypass Mode turns on right away. Other apps TalkBack can't read get it too, after a few seconds. You'll hear Game Bypass Mode on, and how many items it found. Swipe through them, or slide your finger around the screen. Double tap an item to press it in the game. When new words pop up on the screen you're on, like You win, they're said right away. You can pick the speech engine for these announcements in the Announcement voice section below.
 
-                Along the very bottom edge of the screen there's a thin strip of buttons: Scroll left, Direct touch, and Scroll right. Swipe to reach them.
+                Along the very bottom edge of the screen there's a thin strip with two buttons: Scroll left and Scroll right. Swipe to reach them.
                 Scroll left and Scroll right slide the row of the last button you were on, like a row of slot machines, then tell you the new names.
-                Direct touch sends your taps straight to the game. Turn it off with the same button.
-                While direct touch is on, it keeps watching the screen and says any new words the game shows, like Swipe right to dodge, so you can just do it.
                 To keep Game Bypass off in an app for good, use Add an app in the Apps section below.
 
-                Once a game has shown some words, if it then finds no text three times in a row, it switches to direct touch by itself, and switches back when a menu with text shows up. It won't do this while a game is still loading.
+                If a screen has no words on it, you'll hear No words on the screen. You can still find pictures and the scroll buttons, and double tap a picture to press that spot in the game.
 
                 To scroll up or down, swipe to the end of the buttons and double tap Scroll up or Scroll down. By touch, Scroll up is in the very top left corner and Scroll down in the very top right. It moves the column of the last item you were on by about one item, like one number on a birth date wheel, then tells you what's there now, like Now: 1999.
 

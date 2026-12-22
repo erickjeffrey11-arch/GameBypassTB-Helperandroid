@@ -56,8 +56,7 @@ import kotlin.math.min
  *     "pretend buttons" exactly where those words are. TalkBack can swipe to them,
  *     and explore-by-touch finds them under your finger.
  *  4. Double tapping a pretend button taps that spot in the real game.
- *  5. Direct touch lets your own taps go straight to the game.
- *  6. When you leave the game (home or a normal app) it turns itself off.
+ *  5. When you leave the game (home or a normal app) it turns itself off.
  */
 class GameBypassService : AccessibilityService() {
 
@@ -79,14 +78,9 @@ class GameBypassService : AccessibilityService() {
     private var currentPackage: String? = null
     private var pausedPackage: String? = null
     private var bypassOn = false
-    private var directTouch = false
-    private var directTouchAuto = false
     private var scanning = false
     private var tapping = false
     private var emptyScans = 0
-    // Has this game shown any words since Game Bypass turned on? A game that's still
-    // loading has a blank screen, and that must not switch on direct touch by itself.
-    private var seenTextSinceOn = false
     private var currentTexts: Set<String> = emptySet()
     private var checkPending = false
     private var unreadableSince: Long? = null
@@ -140,7 +134,7 @@ class GameBypassService : AccessibilityService() {
     private var labelerWarned = false
     private var focusedItem: Item? = null
 
-    // Our own voice for direct touch. TalkBack stops talking whenever you touch
+    // Our own voice for words that pop up in the game. TalkBack stops talking whenever you touch
     // the screen; this voice doesn't, so you hear instructions while you play.
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -170,7 +164,7 @@ class GameBypassService : AccessibilityService() {
         tts = if (engine != null) TextToSpeech(this, listener, engine) else TextToSpeech(this, listener)
     }
 
-    // Direct touch: words already spoken, and when, so we don't repeat them.
+    // Words already spoken, and when, so we don't repeat them.
     private val spokenAt = mutableMapOf<String, Long>()
 
     // The two invisible windows we put on top of the game.
@@ -179,15 +173,13 @@ class GameBypassService : AccessibilityService() {
     private val itemsOffset = IntArray(2)
     private var controlBar: LinearLayout? = null
     private var statusText: TextView? = null
-    private var directButton: Button? = null
     private val removeBarRunnable = Runnable { removeControlBar() }
 
     private val periodicScan = object : Runnable {
         override fun run() {
             if (!bypassOn) return
             scan()
-            // Look more often in direct touch, so game instructions are spoken quickly.
-            handler.postDelayed(this, if (directTouch) 1500 else 3000)
+            handler.postDelayed(this, 3000)
         }
     }
 
@@ -349,10 +341,7 @@ class GameBypassService : AccessibilityService() {
 
     private fun turnOn() {
         bypassOn = true
-        directTouch = false
-        directTouchAuto = false
         emptyScans = 0
-        seenTextSinceOn = false
         currentTexts = emptySet()
         handler.removeCallbacks(removeBarRunnable)
         removeControlBar()
@@ -374,7 +363,6 @@ class GameBypassService : AccessibilityService() {
         labelingNow.clear()
         bypassOn = false
         handler.removeCallbacks(periodicScan)
-        setDirectTouch(false, auto = false, speak = false)
         removeItemsLayer()
         if (announce) {
             setStatus("Game Bypass Mode off.")
@@ -470,10 +458,6 @@ class GameBypassService : AccessibilityService() {
         }
         bar.addView(status)
         bar.addView(invisibleButton("Scroll left") { scrollGame("left") })
-        val direct = invisibleButton("Direct touch, off") {
-            setDirectTouch(!directTouch, auto = false, speak = true)
-        }
-        bar.addView(direct)
         if (profile == "hearthstone") {
             bar.addView(invisibleButton("End turn") { endTurn() })
             bar.addView(invisibleButton("Save screen for help") { saveScreenForHelp() })
@@ -490,7 +474,6 @@ class GameBypassService : AccessibilityService() {
             wm.addView(bar, params)
             controlBar = bar
             statusText = status
-            directButton = direct
         } catch (e: Exception) {
             Log.e(tag, "Couldn't add control bar", e)
         }
@@ -501,7 +484,6 @@ class GameBypassService : AccessibilityService() {
         controlBar?.let { runCatching { wm.removeView(it) } }
         controlBar = null
         statusText = null
-        directButton = null
     }
 
     /** Changing this text makes TalkBack speak it (it's a "live region"). */
@@ -516,59 +498,6 @@ class GameBypassService : AccessibilityService() {
         val loc = IntArray(2)
         bar.getLocationOnScreen(loc)
         return Rect(loc[0], loc[1], loc[0] + bar.width, loc[1] + bar.height)
-    }
-
-    // ------------------------------------------------------ direct touch
-
-    private fun setDirectTouch(on: Boolean, auto: Boolean, speak: Boolean) {
-        if (on == directTouch && !speak) return
-        directTouch = on
-        directTouchAuto = on && auto
-        directButton?.text = if (on) "Direct touch, on" else "Direct touch, off"
-
-        try {
-            val info = serviceInfo
-            info.flags = if (on) {
-                info.flags or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-            } else {
-                info.flags and AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE.inv()
-            }
-            serviceInfo = info
-
-            if (on) {
-                val screen = wm.currentWindowMetrics.bounds
-                val region = Region(screen)
-                controlBarRect()?.let { region.op(it, Region.Op.DIFFERENCE) }
-                setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, region)
-            } else {
-                setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, Region())
-            }
-        } catch (e: Exception) {
-            Log.e(tag, "Direct touch failed", e)
-            if (speak) setStatus("Direct touch didn't work: ${e.javaClass.simpleName}.")
-            return
-        }
-
-        if (on) {
-            // Let touches fall through our invisible items to the game.
-            itemsLayer?.removeAllViews()
-            itemViews.clear()
-            currentTexts = emptySet()
-            setItemsTouchable(false)
-        } else {
-            setItemsTouchable(true)
-        }
-
-        if (speak) {
-            setStatus(
-                when {
-                    on && auto -> "No text found. Direct touch on. The bottom strip still works with TalkBack."
-                    on -> "Direct touch on. The bottom strip still works with TalkBack."
-                    else -> "Direct touch off. Game Bypass Mode."
-                }
-            )
-            if (!on) { currentTexts = emptySet(); scan() }
-        }
     }
 
     // ------------------------------------------------------- reading
@@ -622,7 +551,7 @@ class GameBypassService : AccessibilityService() {
                     if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
                         handler.postDelayed({ scan() }, 600)
                     } else if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
-                        setStatus("This app blocks screenshots, so it can't be read. Try direct touch.")
+                        setStatus("This app blocks screenshots, so it can't be read.")
                     }
                 }
             })
@@ -681,31 +610,21 @@ class GameBypassService : AccessibilityService() {
         if (items.isEmpty()) {
             if (announceCount) setStatus(found(0))
             emptyScans++
-            // Hearthstone never needs automatic direct touch. Only switch automatically
-            // once the game has shown words at least once, so a blank loading screen
-            // right after the game opens doesn't turn direct touch on.
-            if (emptyScans == 3 && seenTextSinceOn && !directTouch && profile != "hearthstone") {
-                setDirectTouch(true, auto = true, speak = true)
+            // No words three times in a row: the old buttons are gone from the game, so
+            // take them away. Pictures and the scroll buttons stay, and still work.
+            if (emptyScans >= 3 && profile != "hearthstone") {
+                if (emptyScans == 3) { pictureLabels.clear(); labelingNow.clear() }
+                currentTexts = emptySet()
+                buildItems(emptyList())
+                labelPictures()
+                if (emptyScans == 3 && !announceCount) setStatus("No words on the screen.")
             }
             return
         }
         emptyScans = 0
-        seenTextSinceOn = true
 
-        if (profile == "hearthstone" && !directTouch && handleHearthstone(items)) {
+        if (profile == "hearthstone" && handleHearthstone(items)) {
             if (announceCount) setStatus(found(hsEntries.count { it.kind != K.HEADING }))
-            return
-        }
-
-        if (directTouch) {
-            // A menu with words showed up again: go back to normal Game Bypass Mode, but only
-            // if direct touch was switched on automatically.
-            if (directTouchAuto && items.size >= 3) {
-                setDirectTouch(false, auto = false, speak = true)
-            } else {
-                speakNewGameText(items)
-            }
-            if (announceCount) setStatus(found(items.size))
             return
         }
 
@@ -771,8 +690,7 @@ class GameBypassService : AccessibilityService() {
     }
 
     /**
-     * In direct touch, say any new words the game shows, like "Swipe right to dodge",
-     * so you can just do it. Numbers are ignored when checking for "new", so a
+     * Say any new words the game shows, like "Swipe right to dodge". Numbers are ignored when checking for "new", so a
      * score going from 120 to 130 doesn't keep talking.
      */
     private fun speakNewGameText(items: List<Item>, prefix: String = "") {
@@ -1310,7 +1228,7 @@ class GameBypassService : AccessibilityService() {
             }
             speakGame("Keyboard open.")
         } else {
-            if (!directTouch) setItemsTouchable(true)
+            setItemsTouchable(true)
             bar?.let { b ->
                 b.visibility = View.VISIBLE
                 (b.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
@@ -1820,7 +1738,7 @@ class GameBypassService : AccessibilityService() {
      * (The beeps are just for testing, so we know where it goes wrong.)
      */
     /**
-     * The pass-through trick (same feature direct touch uses): touches inside this spot
+     * The pass-through trick: touches inside this spot
      * skip TalkBack and go straight to the game. Used for a split second during a double tap,
      * because otherwise TalkBack catches our fake tap and treats it as exploring.
      */
@@ -1830,11 +1748,6 @@ class GameBypassService : AccessibilityService() {
         serviceInfo = info
         val spot = Rect(r).apply { inset(-40, -40) }
         val region = Region(spot)
-        if (directTouch) {
-            val screen = wm.currentWindowMetrics.bounds
-            region.op(Region(screen), Region.Op.UNION)
-            controlBarRect()?.let { region.op(it, Region.Op.DIFFERENCE) }
-        }
         setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, region)
         true
     } catch (e: Exception) {
@@ -1842,20 +1755,13 @@ class GameBypassService : AccessibilityService() {
         false
     }
 
-    /** Puts pass-through back the way it was: whole screen in direct touch, nothing otherwise. */
+    /** Puts pass-through back to nothing, so TalkBack gets every touch again. */
     private fun closePassthroughSpot() {
         try {
-            if (directTouch) {
-                val screen = wm.currentWindowMetrics.bounds
-                val region = Region(screen)
-                controlBarRect()?.let { region.op(it, Region.Op.DIFFERENCE) }
-                setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, region)
-            } else {
-                setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, Region())
-                val info = serviceInfo
-                info.flags = info.flags and AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE.inv()
-                serviceInfo = info
-            }
+            setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, Region())
+            val info = serviceInfo
+            info.flags = info.flags and AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE.inv()
+            serviceInfo = info
         } catch (e: Exception) {
             Log.e(tag, "Closing pass-through spot failed", e)
         }
@@ -1912,7 +1818,7 @@ class GameBypassService : AccessibilityService() {
             val layer = itemsLayer
             val params = itemsParams
             if (layer != null && params != null && layer.parent == null) {
-                if (directTouch || imeShowing) params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                if (imeShowing) params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 runCatching { wm.addView(layer, params) }
                 // Keep the bottom strip on top so you can still find it by touch.
                 controlBar?.let { bar ->
